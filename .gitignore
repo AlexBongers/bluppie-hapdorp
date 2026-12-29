@@ -1,0 +1,32 @@
+# Godot 4 cache & temporary files
+godot/.godot/
+.godot/
+
+# Built Android APKs & signing artifacts
+dist/
+*.apk
+*.aab
+*.idsig
+*.keystore
+*.jks
+
+# Wrangler / Cloudflare local cache
+cloudflare-host/.wrangler/
+.wrangler/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Blender backup files
+*.blend1
+*.blend2
+
+# Environment / secrets
+.env
+.env.*
+
+# OS clutter
+.DS_Store
+Thumbs.db

@@ -1,0 +1,7 @@
+name = "bluppie-hapdorp"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+[[kv_namespaces]]
+binding = "APK_STORE"
+id = "1ef0916322224372aca098b21ecf8b35"
