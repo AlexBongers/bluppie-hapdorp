@@ -332,9 +332,9 @@ func _setup_sky_and_lighting() -> void:
 	_sun.name = "VillageSun"
 	_sun.light_color = Color(1.0, 0.94, 0.82) if current_world_id != 1 else Color(1.0, 0.93, 0.96)
 	_sun.light_energy = 1.12 if current_world_id == 0 else 1.08
-	_sun.shadow_enabled = true
+	_sun.shadow_enabled = not _is_mobile or settings.high_quality
 	if _is_mobile:
-		# Single crisp orthogonal shadow pass (1 pass vs 4 splits = 4x faster shadow rendering on Adreno 619!)
+		# Extra glans uses a single shadow pass on mobile.
 		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 		_sun.directional_shadow_max_distance = 36.0
 		_sun.shadow_blur = 0.25
@@ -582,7 +582,8 @@ func _build_living_ambient_wildlife() -> void:
 
 
 func _item_catalog() -> Dictionary:
-	return {
+	# _spawn_edible duplicates just the selected entry, including for boss drops.
+	const CATALOG := {
 		"apple":          {"name": "Appel", "tier": 1, "points": 10, "growth": 1, "radius": 0.34, "height": 0.62, "shape": "sphere", "mass": 0.7, "frozen": false, "scale": 1.25},
 		"pumpkin":        {"name": "Pompoen", "tier": 1, "points": 15, "growth": 1, "radius": 0.52, "height": 0.82, "shape": "sphere", "mass": 1.5, "frozen": false, "scale": 1.15},
 		"mushroom":       {"name": "Paddenstoel", "tier": 1, "points": 15, "growth": 1, "radius": 0.42, "height": 0.86, "shape": "cylinder", "mass": 0.9, "frozen": false, "scale": 1.2},
@@ -656,6 +657,7 @@ func _item_catalog() -> Dictionary:
 		"lighthouse":      {"name": "Vuurtoren", "tier": 4, "points": 540, "growth": 5, "radius": 2.6, "height": 11.2, "shape": "cylinder", "mass": 50.0, "frozen": true, "scale": 1.0},
 		"star_projectile": {"name": "Gouden Baas-Ster", "tier": 1, "points": 40, "growth": 1, "radius": 0.44, "height": 0.88, "shape": "sphere", "mass": 0.8, "frozen": false, "scale": 1.15, "bonus_only": true},
 	}
+	return CATALOG
 
 
 func _get_world_swim_center() -> Vector2:
@@ -1184,7 +1186,11 @@ func _apply_settings() -> void:
 		_env.glow_enabled = settings.high_quality and not _is_mobile
 		_env.adjustment_enabled = not _is_mobile
 	if _is_mobile:
-		get_viewport().scaling_3d_scale = 0.80 if settings.high_quality else 0.65
+		# Keep contact shadows under the player and enemies in both modes.
+		_sun.shadow_enabled = settings.high_quality
+		var view := get_viewport()
+		view.mesh_lod_threshold = 1.0 if settings.high_quality else 2.5
+		view.scaling_3d_scale = 0.80 if settings.high_quality else 0.65
 	else:
 		var target_mode := DisplayServer.WINDOW_MODE_FULLSCREEN if settings.fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
 		if DisplayServer.window_get_mode() != target_mode:
@@ -1350,8 +1356,7 @@ func _process(delta: float) -> void:
 		_victory_check_timer -= delta
 		if _victory_check_timer <= 0.0 and not _victory_triggered:
 			_victory_check_timer = 0.35
-			_refresh_progress_hud()
-			_check_victory()
+			_refresh_progress_hud(true)
 
 	if _sun_orb:
 		_sun_orb.rotate_y(delta * 0.12)
@@ -1500,7 +1505,7 @@ func _count_remaining_targets() -> int:
 	return rem
 
 
-func _refresh_progress_hud() -> void:
+func _refresh_progress_hud(check_victory: bool = false) -> void:
 	var rem := _count_remaining_targets()
 	hud.update_stats(player.current_tier, player.get_next_tier_progress(), score, eaten_count, holed_count, total_targets, settings.free_eat_mode)
 	hud.update_remaining(rem, total_targets)
@@ -1526,6 +1531,8 @@ func _refresh_progress_hud() -> void:
 		player.update_compass_target(nearest_d < 9999.0, nearest_pos)
 	else:
 		player.update_compass_target(false, Vector3.ZERO)
+	if check_victory and rem == 0 and _started and total_targets > 0:
+		_trigger_world_complete()
 
 
 func _on_player_ate_item(item_name: String, pts: int, tier_val: int, world_pos: Vector3, is_bonus: bool) -> void:
@@ -1533,7 +1540,7 @@ func _on_player_ate_item(item_name: String, pts: int, tier_val: int, world_pos: 
 	if not is_bonus:
 		eaten_count += 1
 	hud.register_combo()
-	_refresh_progress_hud()
+	_refresh_progress_hud(true)
 	_spawn_floating_popup(world_pos, "+%d %s!" % [pts, item_name], Color(1.0, 0.85, 0.22) if tier_val >= 3 else Color(0.35, 0.88, 1.0))
 	if tier_val >= 4:
 		hud.show_toast("MEGAHAP!! +%d  %s helemaal opgeslokt!" % [pts, item_name], 2.6, Color(1.0, 0.50, 0.22))
@@ -1541,14 +1548,13 @@ func _on_player_ate_item(item_name: String, pts: int, tier_val: int, world_pos: 
 		hud.show_toast("WOAH! +%d  %s opgehapt!" % [pts, item_name], 2.0, Color(1.0, 0.72, 0.22))
 	else:
 		hud.show_toast("+%d  %s opgehapt!" % [pts, item_name], 1.4, Color(0.25, 0.78, 1.0))
-	_check_victory()
 
 
 func _on_player_ate_enemy(enemy_name: String, pts: int, ability: String, is_boss: bool, world_pos: Vector3) -> void:
 	score += pts
 	enemies_cleared += 1
 	hud.register_combo()
-	_refresh_progress_hud()
+	_refresh_progress_hud(true)
 	if is_boss:
 		_spawn_floating_popup(world_pos, "BAAS OPGEHAPT!! +%d" % pts, Color(1.0, 0.82, 0.14))
 		hud.show_toast("★ HOERA!! %s helemaal opgeslokt! (+%d) ★" % [enemy_name, pts], 4.2, Color(1.0, 0.76, 0.14))
@@ -1564,7 +1570,6 @@ func _on_player_ate_enemy(enemy_name: String, pts: int, ability: String, is_boss
 	else:
 		_spawn_floating_popup(world_pos, "+%d %s!" % [pts, enemy_name], Color(1.0, 0.65, 0.25))
 		hud.show_toast("HAP! %s opgegeten! (+%d)" % [enemy_name, pts], 2.0, Color(1.0, 0.62, 0.22))
-	_check_victory()
 
 
 func _on_enemy_defeated(en: KirbyEnemy, by_hole: bool, by_ice_strike: bool = false) -> void:
@@ -1574,7 +1579,7 @@ func _on_enemy_defeated(en: KirbyEnemy, by_hole: bool, by_ice_strike: bool = fal
 	if by_hole:
 		holed_count += 1
 	hud.register_combo()
-	_refresh_progress_hud()
+	_refresh_progress_hud(true)
 	if by_ice_strike:
 		_spawn_floating_popup(en.global_position, "IJS-STRIKE!! +%d" % bonus, Color(0.38, 0.92, 1.0))
 		hud.show_toast("★ IJS-STRIKE!! +%d (%s weggebowld!) ★" % [bonus, en.display_name], 2.6, Color(0.22, 0.84, 1.0))
@@ -1584,7 +1589,6 @@ func _on_enemy_defeated(en: KirbyEnemy, by_hole: bool, by_ice_strike: bool = fal
 	else:
 		_spawn_floating_popup(en.global_position, "BOEM! +%d" % bonus, Color(1.0, 0.78, 0.18))
 		hud.show_toast("%s verslagen! (+%d)" % [en.display_name, bonus], 2.0, Color(1.0, 0.68, 0.18))
-	_check_victory()
 
 
 func _on_boss_dropped_stars(pos: Vector3) -> void:
@@ -1633,9 +1637,8 @@ func _on_item_fell_in_hole(item: EdibleItem) -> void:
 		tw.tween_method(func(v): _abyss_mat.set_shader_parameter("activity", v), 1.85, 1.0, 1.2)
 	_spawn_floating_popup(Vector3(HOLE_POS.x, 1.0, HOLE_POS.y), "PLONS! +%d" % bonus, Color(0.75, 0.45, 1.0))
 	hud.register_combo()
-	_refresh_progress_hud()
+	_refresh_progress_hud(true)
 	hud.show_toast("PLONS IN %s! +%d (%s verdween!)" % [_get_hole_name().to_upper(), bonus, item.item_name], 2.2, Color(0.68, 0.36, 1.0))
-	_check_victory()
 
 
 func _on_tier_changed(new_tier: int, tier_title: String, unlock_hint: String) -> void:
@@ -1650,13 +1653,6 @@ func _on_too_big(item_name: String, _needed_tier: int, bites_left: int) -> void:
 
 func _on_hole_rescued() -> void:
 	hud.show_toast("BOIOIOING! %s schoot Bluppie weer de lucht in!" % _get_hole_name(), 2.6, Color(0.32, 0.82, 1.0))
-
-
-func _check_victory() -> void:
-	if _victory_triggered or not _started or total_targets <= 0:
-		return
-	if _count_remaining_targets() <= 0:
-		_trigger_world_complete()
 
 
 func _trigger_world_complete() -> void:

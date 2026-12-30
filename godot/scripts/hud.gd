@@ -50,6 +50,11 @@ var _world_back_btn: Button
 
 var _pause_card: PanelContainer
 var _pause_resume_btn: Button
+var _pause_fps: Label
+var _play_start_ms: int
+var _play_start_frame: int
+var _last_party_second := -1
+var _last_remaining := -1
 
 var _settings_card: PanelContainer
 var _settings_first_ctrl: Control
@@ -396,6 +401,11 @@ func _build_menus() -> void:
 	var p_menu := _make_candy_button("Startmenu", COL_BERRY, COL_BERRY_LIGHT, 280.0, 18)
 	p_menu.pressed.connect(func(): return_to_menu_requested.emit())
 	pv.add_child(p_menu)
+	if GameSettings.is_mobile_device():
+		_pause_fps = Label.new()
+		_pause_fps.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_pause_fps.add_theme_color_override("font_color", COL_INK_SOFT)
+		pv.add_child(_pause_fps)
 
 	# === 4. COMPACT SETTINGS PANEL ===
 	_settings_card = PanelContainer.new()
@@ -932,7 +942,24 @@ func show_world_select(return_to: String, initial_world_idx: int = 0) -> void:
 		_world_card_btns[idx].call_deferred("grab_focus")
 
 
+func _start_fps_sample() -> void:
+	_play_start_ms = Time.get_ticks_msec()
+	_play_start_frame = Engine.get_process_frames()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_RESUMED and _current_screen == "playing":
+		_start_fps_sample()
+
+
 func show_pause() -> void:
+	# Returning from settings must keep the last result. Sample only during play.
+	if _pause_fps and _current_screen == "playing":
+		var seconds := (Time.get_ticks_msec() - _play_start_ms) * 0.001
+		_pause_fps.visible = seconds >= 1.0
+		if _pause_fps.visible:
+			var fps := (Engine.get_process_frames() - _play_start_frame) / seconds
+			_pause_fps.text = "Gemiddeld %.1f FPS in %.0f s" % [fps, seconds]
 	_current_screen = "pause"
 	_hud_root.visible = true
 	_menu_backdrop.visible = true
@@ -982,6 +1009,7 @@ func show_victory(score: int, stars_earned: int, secret_found: int, _is_new_reco
 
 func hide_overlays() -> void:
 	_current_screen = "playing"
+	_start_fps_sample()
 	_hud_root.visible = true
 	_menu_backdrop.visible = false
 	_hide_all_cards()
@@ -1033,8 +1061,9 @@ func update_secret_stars(found: int, total: int = 3) -> void:
 
 
 func update_remaining(remaining: int, _total: int) -> void:
-	if not _remaining_label:
+	if not _remaining_label or remaining == _last_remaining:
 		return
+	_last_remaining = remaining
 	if remaining <= 0:
 		_remaining_label.text = "★ 0"
 		_remaining_label.add_theme_color_override("font_color", Color(0.88, 0.50, 0.02))
@@ -1052,6 +1081,9 @@ func update_party_timer(visible_timer: bool, seconds_left: float) -> void:
 	_timer_panel.visible = visible_timer
 	if visible_timer:
 		var sec := maxi(0, int(ceil(seconds_left)))
+		if sec == _last_party_second:
+			return
+		_last_party_second = sec
 		_timer_label.text = "%d:%02d" % [sec / 60, sec % 60]
 		_timer_label.add_theme_color_override("font_color", Color(0.95, 0.16, 0.24) if sec <= 15 else COL_BERRY)
 

@@ -182,6 +182,7 @@ func is_consumed() -> bool:
 
 
 func mark_inhale_target() -> void:
+	set_physics_process(true)
 	_target_highlight = 0.16
 
 
@@ -332,6 +333,11 @@ func _physics_process(delta: float) -> void:
 
 	# Fast mobile & desktop early-out for stationary frozen or sleeping props (~90% of all items!)
 	if (freeze or sleeping) and not is_critter and not is_swimmer and not _being_inhaled and _target_highlight <= 0.0 and _wobble_timer <= 0.0 and _uproot_strain <= 0.0 and _inhale_progress <= 0.0:
+		# Frozen props only move through suction or unfreeze_dynamic(). A sleeping
+		# body can also wake on collision, so keep its physics callback enabled.
+		if freeze and not spin_node and wind_sway <= 0.0:
+			set_physics_process(false)
+			return
 		if spin_node:
 			if spin_axis == "y":
 				spin_node.rotate_y(delta * spin_speed)
@@ -490,6 +496,7 @@ func _pick_wander_dir() -> void:
 
 func unfreeze_dynamic() -> void:
 	if freeze:
+		set_physics_process(true)
 		is_swimmer = false
 		freeze = false
 		sleeping = false
@@ -503,6 +510,7 @@ func apply_suction(mouth_pos: Vector3, player_tier: int, player_scale: float, fr
 	if _consumed:
 		return "swallowed"
 
+	set_physics_process(true)
 	var to_mouth := mouth_pos - global_position
 	var dist := to_mouth.length()
 

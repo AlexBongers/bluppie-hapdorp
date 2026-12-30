@@ -1819,14 +1819,15 @@ func _process_inhale(delta: float) -> void:
 		if item.is_consumed():
 			continue
 		var to_item := item.global_position - mouth_pos
-		var horiz_vec := Vector3(to_item.x, 0.0, to_item.z)
-		var dist_h := horiz_vec.length()
 		var effective_range := max_range + item.approx_radius * 1.15
-		if dist_h > effective_range or absf(to_item.y) > (5.2 + item.approx_radius * 2.2):
+		var dist_sq := to_item.x * to_item.x + to_item.z * to_item.z
+		if dist_sq > effective_range * effective_range or absf(to_item.y) > (5.2 + item.approx_radius * 2.2):
 			continue
-		var check_dir := horiz_vec.normalized() if dist_h > 0.05 else forward
-		if dist_h > (1.8 * current_scale + item.approx_radius) and forward.dot(check_dir) < cone_cos:
-			continue
+		var near_range := 1.8 * current_scale + item.approx_radius
+		if dist_sq > near_range * near_range:
+			var horiz := Vector3(to_item.x, 0.0, to_item.z)
+			if forward.dot(horiz.normalized()) < cone_cos:
+				continue
 		if item.is_heavy():
 			if heavy_active >= 2:
 				continue
